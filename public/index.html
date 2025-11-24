@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>XCrapper - Web Scraper</title>
+    <title>XCrapper - Web Scraper Inteligente</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
     <link
@@ -14,15 +14,36 @@
       body {
         font-family: "Inter", sans-serif;
       }
-      .animate-pulse-slow {
-        animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-      }
       .gradient-bg {
         background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
       }
-      .glass {
-        backdrop-filter: blur(10px);
-        background: rgba(255, 255, 255, 0.1);
+      .step-indicator {
+        position: relative;
+      }
+      .step-indicator::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 100%;
+        width: 100%;
+        height: 2px;
+        background: #e5e7eb;
+        transform: translateY(-50%);
+      }
+      .step-indicator:last-child::after {
+        display: none;
+      }
+      .step-indicator.completed::after {
+        background: #10b981;
+      }
+      .step-indicator.active::after {
+        background: linear-gradient(to right, #10b981 50%, #e5e7eb 50%);
+      }
+      .wizard-step {
+        display: none;
+      }
+      .wizard-step.active {
+        display: block;
       }
     </style>
   </head>
@@ -38,9 +59,7 @@
           <div class="flex items-center space-x-4">
             <span class="text-sm opacity-90">Powered by HeadlessX</span>
             <div id="status-indicator" class="flex items-center space-x-2">
-              <div
-                class="w-2 h-2 bg-green-400 rounded-full animate-pulse"
-              ></div>
+              <div class="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
               <span class="text-xs">Ready</span>
             </div>
           </div>
@@ -48,186 +67,468 @@
       </div>
     </header>
 
-    <div class="container mx-auto px-6 py-8">
-      <!-- Step 1: URL Input -->
+    <div class="container mx-auto px-6 py-8 max-w-6xl">
+      <!-- Stepper -->
       <div class="bg-white rounded-xl shadow-lg p-6 mb-8">
-        <div class="flex items-center space-x-3 mb-6">
-          <div
-            class="w-8 h-8 bg-blue-500 text-white rounded-full flex items-center justify-center font-semibold"
-          >
-            1
-          </div>
-          <h2 class="text-xl font-semibold text-gray-800">
-            Ingresa la URL a analizar
-          </h2>
-        </div>
-
-        <div class="space-y-4 mb-4">
-          <div class="flex items-center space-x-4">
-            <div class="flex-1">
-              <input
-                type="url"
-                id="url-input"
-                placeholder="https://example.com"
-                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-              />
+        <div class="flex items-center justify-between relative">
+          <!-- Step 1 -->
+          <div class="step-indicator flex-1 flex flex-col items-center completed" data-step="1">
+            <div class="w-10 h-10 rounded-full bg-green-500 text-white flex items-center justify-center font-semibold mb-2 z-10">
+              <i data-lucide="check" class="w-5 h-5"></i>
             </div>
-            <button
-              id="analyze-btn"
-              class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors flex items-center space-x-2"
-            >
-              <span>Analizar</span>
-              <i data-lucide="search" class="w-4 h-4"></i>
-            </button>
-          </div>
-          
-          <!-- Manual Selector Input -->
-          <div class="bg-blue-50 rounded-lg p-3 border border-blue-200">
-            <label class="block text-sm font-medium text-blue-700 mb-2">
-              Selector Manual (Opcional):
-            </label>
-            <div class="flex space-x-2">
-              <input 
-                type="text" 
-                id="manual-selector"
-                placeholder="ej: .product-title, #price, h2.heading"
-                class="flex-1 px-3 py-2 text-sm border border-blue-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              >
-              <button
-                id="test-selector-btn"
-                class="px-4 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors flex items-center space-x-1"
-              >
-                <span>Probar</span>
-                <i data-lucide="search" class="w-3 h-3"></i>
-              </button>
-            </div>
-            <div id="manual-selector-result" class="hidden mt-2 p-2 bg-white rounded border text-sm"></div>
-          </div>
-        </div>
-
-        <div
-          id="analyze-loading"
-          class="hidden mt-4 flex items-center space-x-3 text-blue-600"
-        >
-          <div
-            class="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"
-          ></div>
-          <span>Analizando la página...</span>
-        </div>
-      </div>
-
-      <!-- Step 2: Element Selection -->
-      <section id="selection-section" class="hidden">
-        <div class="bg-white rounded-lg shadow p-6">
-          <h2 class="text-xl font-semibold text-gray-800 mb-4">Selectores Detectados</h2>
-          <p class="text-gray-600 mb-6">Selecciona los selectores que deseas extraer de todas las páginas:</p>
-          
-          <!-- Pagination Info -->
-          <div id="pagination-info" class="hidden mb-6 bg-blue-50 border border-blue-200 rounded-lg p-4">
-            <div class="flex items-center space-x-3 mb-2">
-              <i data-lucide="layers" class="w-5 h-5 text-blue-500"></i>
-              <h3 class="font-semibold text-blue-800">Páginas Detectadas</h3>
-            </div>
-            <p class="text-blue-700 text-sm mb-3">
-              Se encontraron <span id="pages-count">0</span> páginas adicionales. 
-              El scraping se realizará en todas las páginas automáticamente.
-            </p>
-            <div class="flex items-center space-x-2">
-              <input type="checkbox" id="scrape-all-pages" class="rounded" checked>
-              <label for="scrape-all-pages" class="text-sm text-blue-700">
-                Hacer scraping en todas las páginas disponibles
-              </label>
-            </div>
-          </div>
-          
-          <!-- Search Bar -->
-          <div class="mb-4">
-            <div class="relative">
-              <input 
-                type="text" 
-                id="selector-search"
-                placeholder="Buscar selectores... (ej: price, title, image)"
-                class="w-full px-4 py-2 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-              >
-              <i data-lucide="search" class="absolute left-3 top-2.5 w-4 h-4 text-gray-400"></i>
-            </div>
-            <div class="flex items-center justify-between mt-2 text-sm text-gray-600">
-              <span>
-                Mostrando <span id="visible-count">0</span> de <span id="total-count">0</span> selectores
-              </span>
-              <button id="clear-search" class="text-blue-500 hover:underline hidden">
-                Limpiar búsqueda
-              </button>
-            </div>
+            <span class="text-xs font-medium text-gray-700">URL</span>
           </div>
 
-          <!-- Selectors Grid -->
-          <div id="selectors-container" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-6 max-h-96 overflow-y-auto">
-            <!-- Selectors will be populated here -->
-          </div>
-          
-          <div class="flex items-center justify-between pt-4 border-t border-gray-200">
-            <div class="flex items-center space-x-4">
-              <span class="text-sm text-gray-600">
-                <span id="selected-count">0</span> selectores seleccionados
-              </span>
+          <!-- Step 2 -->
+          <div class="step-indicator flex-1 flex flex-col items-center active" data-step="2">
+            <div class="w-10 h-10 rounded-full bg-blue-500 text-white flex items-center justify-center font-semibold mb-2 z-10">
+              2
             </div>
-            
-            <button 
-              id="scrape-btn" 
-              disabled 
-              class="flex items-center space-x-2 px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
-            >
-              <div id="scrape-loading" class="hidden animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-              <i data-lucide="download" class="w-4 h-4"></i>
-              <span>Extraer Datos</span>
-            </button>
+            <span class="text-xs font-medium text-gray-700">Flujo</span>
           </div>
-        </div>
-      </section>
-        </div>
-      </div>
 
-      <!-- Step 3: Results and Export -->
-      <div
-        id="results-section"
-        class="hidden bg-white rounded-xl shadow-lg p-6"
-      >
-        <div class="flex items-center justify-between mb-6">
-          <div class="flex items-center space-x-3">
-            <div
-              class="w-8 h-8 bg-purple-500 text-white rounded-full flex items-center justify-center font-semibold"
-            >
+          <!-- Step 3 -->
+          <div class="step-indicator flex-1 flex flex-col items-center" data-step="3">
+            <div class="w-10 h-10 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold mb-2 z-10">
               3
             </div>
-            <h2 class="text-xl font-semibold text-gray-800">Resultados</h2>
+            <span class="text-xs font-medium text-gray-500">Selectores</span>
           </div>
-          <div class="flex items-center space-x-3">
-            <select
-              id="export-format"
-              class="px-3 py-2 border border-gray-300 rounded-lg"
-            >
-              <option value="json">JSON</option>
-              <option value="csv">CSV</option>
-              <option value="xlsx">Excel</option>
-            </select>
+
+          <!-- Step 4 -->
+          <div class="step-indicator flex-1 flex flex-col items-center" data-step="4">
+            <div class="w-10 h-10 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold mb-2 z-10">
+              4
+            </div>
+            <span class="text-xs font-medium text-gray-500">Config</span>
+          </div>
+
+          <!-- Step 5 -->
+          <div class="step-indicator flex-1 flex flex-col items-center" data-step="5">
+            <div class="w-10 h-10 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold mb-2 z-10">
+              5
+            </div>
+            <span class="text-xs font-medium text-gray-500">Scraping</span>
+          </div>
+
+          <!-- Step 6 -->
+          <div class="step-indicator flex-1 flex flex-col items-center" data-step="6">
+            <div class="w-10 h-10 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-semibold mb-2 z-10">
+              6
+            </div>
+            <span class="text-xs font-medium text-gray-500">Resultados</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wizard Content -->
+      <div id="wizard-container">
+        <!-- Step 1: URL Input -->
+        <div class="wizard-step active" data-step="1">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center space-x-3 mb-6">
+              <div class="w-12 h-12 bg-blue-500 text-white rounded-full flex items-center justify-center">
+                <i data-lucide="link" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-2xl font-semibold text-gray-800">Paso 1: Ingresa la URL</h2>
+                <p class="text-sm text-gray-600">Ingresa la URL del sitio web que deseas scrapear</p>
+              </div>
+            </div>
+
+            <div class="space-y-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">
+                  URL del sitio web
+                </label>
+                <input
+                  type="url"
+                  id="url-input"
+                  placeholder="https://ejemplo.com/productos"
+                  class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-lg"
+                />
+                <p class="text-xs text-gray-500 mt-2">
+                  Ejemplo: https://www.mercadolibre.cl/ofertas, https://www.amazon.com/s?k=laptop
+                </p>
+              </div>
+
+              <div id="url-validation" class="hidden">
+                <!-- Validation messages will appear here -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Flow Selection -->
+        <div class="wizard-step" data-step="2">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center space-x-3 mb-6">
+              <div class="w-12 h-12 bg-green-500 text-white rounded-full flex items-center justify-center">
+                <i data-lucide="git-branch" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-2xl font-semibold text-gray-800">Paso 2: Elige tu flujo de trabajo</h2>
+                <p class="text-sm text-gray-600">¿Cómo prefieres seleccionar los datos a extraer?</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
+              <!-- Manual Flow -->
+              <button
+                id="flow-manual"
+                class="flow-option p-8 border-2 border-gray-300 rounded-xl hover:border-blue-500 hover:shadow-lg transition-all text-left group"
+              >
+                <div class="flex items-center space-x-4 mb-4">
+                  <div class="w-16 h-16 bg-blue-100 rounded-xl flex items-center justify-center group-hover:bg-blue-500 transition-colors">
+                    <i data-lucide="code" class="w-8 h-8 text-blue-500 group-hover:text-white"></i>
+                  </div>
+                  <div>
+                    <h3 class="text-xl font-semibold text-gray-800">Manual</h3>
+                    <p class="text-sm text-gray-500">Para usuarios técnicos</p>
+                  </div>
+                </div>
+                <p class="text-gray-600 mb-4">
+                  Ingresa manualmente los selectores CSS o atributos data-* que deseas extraer.
+                </p>
+                <div class="flex items-center space-x-2 text-sm text-gray-500">
+                  <i data-lucide="check-circle" class="w-4 h-4 text-green-500"></i>
+                  <span>Control total sobre los selectores</span>
+                </div>
+                <div class="flex items-center space-x-2 text-sm text-gray-500 mt-2">
+                  <i data-lucide="check-circle" class="w-4 h-4 text-green-500"></i>
+                  <span>Más rápido si conoces el sitio</span>
+                </div>
+              </button>
+
+              <!-- Automatic Flow -->
+              <button
+                id="flow-auto"
+                class="flow-option p-8 border-2 border-gray-300 rounded-xl hover:border-purple-500 hover:shadow-lg transition-all text-left group"
+              >
+                <div class="flex items-center space-x-4 mb-4">
+                  <div class="w-16 h-16 bg-purple-100 rounded-xl flex items-center justify-center group-hover:bg-purple-500 transition-colors">
+                    <i data-lucide="sparkles" class="w-8 h-8 text-purple-500 group-hover:text-white"></i>
+                  </div>
+                  <div>
+                    <h3 class="text-xl font-semibold text-gray-800">Automático</h3>
+                    <p class="text-sm text-gray-500">Detección inteligente</p>
+                  </div>
+                </div>
+                <p class="text-gray-600 mb-4">
+                  Escanea la página automáticamente y detecta elementos relevantes como títulos, precios, imágenes, etc.
+                </p>
+                <div class="flex items-center space-x-2 text-sm text-gray-500">
+                  <i data-lucide="check-circle" class="w-4 h-4 text-green-500"></i>
+                  <span>No requiere conocimientos técnicos</span>
+                </div>
+                <div class="flex items-center space-x-2 text-sm text-gray-500 mt-2">
+                  <i data-lucide="check-circle" class="w-4 h-4 text-green-500"></i>
+                  <span>Detecta patrones automáticamente</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 3A: Manual Selectors -->
+        <div class="wizard-step" data-step="3a">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center space-x-3 mb-6">
+              <div class="w-12 h-12 bg-blue-500 text-white rounded-full flex items-center justify-center">
+                <i data-lucide="code" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-2xl font-semibold text-gray-800">Paso 3: Ingresa los selectores</h2>
+                <p class="text-sm text-gray-600">Define los selectores CSS o atributos que deseas extraer</p>
+              </div>
+            </div>
+
+            <div id="manual-selectors-container" class="space-y-4">
+              <!-- Manual selector inputs will be added here -->
+            </div>
+
             <button
-              id="export-btn"
-              class="px-4 py-2 bg-purple-500 hover:bg-purple-600 text-white rounded-lg font-medium transition-colors flex items-center space-x-2"
+              id="add-selector-btn"
+              class="mt-4 px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-600 hover:border-blue-500 hover:text-blue-500 transition-colors flex items-center space-x-2 w-full justify-center"
             >
-              <i data-lucide="download" class="w-4 h-4"></i>
-              <span>Exportar</span>
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Agregar selector</span>
             </button>
           </div>
         </div>
 
-        <div id="results-stats" class="mb-4 p-4 bg-gray-50 rounded-lg">
-          <!-- Stats will be populated here -->
+        <!-- Step 3B: Automatic Detection -->
+        <div class="wizard-step" data-step="3b">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center justify-between mb-6">
+              <div class="flex items-center space-x-3">
+                <div class="w-12 h-12 bg-purple-500 text-white rounded-full flex items-center justify-center">
+                  <i data-lucide="sparkles" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h2 class="text-2xl font-semibold text-gray-800">Paso 3: Selectores detectados</h2>
+                  <p class="text-sm text-gray-600">Selecciona los elementos que deseas extraer</p>
+                </div>
+              </div>
+              <div class="text-sm text-gray-600">
+                <span id="auto-selected-count">0</span> seleccionados
+              </div>
+            </div>
+
+            <div id="analyze-loading" class="hidden flex items-center justify-center py-12">
+              <div class="text-center">
+                <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-600 mx-auto mb-4"></div>
+                <p class="text-gray-600">Analizando la página...</p>
+              </div>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="mb-4">
+              <div class="relative">
+                <input
+                  type="text"
+                  id="selector-search"
+                  placeholder="Buscar selectores... (ej: price, title, image)"
+                  class="w-full px-4 py-2 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none"
+                />
+                <i data-lucide="search" class="absolute left-3 top-2.5 w-4 h-4 text-gray-400"></i>
+              </div>
+              <div class="flex items-center justify-between mt-2 text-sm text-gray-600">
+                <span>
+                  Mostrando <span id="visible-count">0</span> de <span id="total-count">0</span> selectores
+                </span>
+                <button id="clear-search" class="text-purple-500 hover:underline hidden">
+                  Limpiar búsqueda
+                </button>
+              </div>
+            </div>
+
+            <!-- Selectors Grid -->
+            <div id="selectors-container" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-6 max-h-96 overflow-y-auto">
+              <!-- Selectors will be populated here -->
+            </div>
+          </div>
         </div>
 
-        <div id="results-table" class="overflow-x-auto">
-          <!-- Results table will be populated here -->
+        <!-- Step 4: Scraping Configuration -->
+        <div class="wizard-step" data-step="4">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center space-x-3 mb-6">
+              <div class="w-12 h-12 bg-orange-500 text-white rounded-full flex items-center justify-center">
+                <i data-lucide="settings" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-2xl font-semibold text-gray-800">Paso 4: Configuración de scraping</h2>
+                <p class="text-sm text-gray-600">Define cómo se realizará la extracción de datos</p>
+              </div>
+            </div>
+
+            <div class="space-y-6">
+              <!-- Pagination Detection -->
+              <div id="pagination-detection" class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                <div class="flex items-center space-x-3 mb-3">
+                  <i data-lucide="layers" class="w-5 h-5 text-blue-500"></i>
+                  <h3 class="font-semibold text-blue-800">Paginación Detectada</h3>
+                </div>
+                <div id="pagination-info">
+                  <p class="text-blue-700 text-sm">Analizando...</p>
+                </div>
+              </div>
+
+              <!-- Scraping Options -->
+              <div class="space-y-4">
+                <div class="flex items-center space-x-3">
+                  <input type="checkbox" id="scrape-all-pages" class="rounded" checked />
+                  <label for="scrape-all-pages" class="text-sm font-medium text-gray-700">
+                    Scrapear todas las páginas disponibles
+                  </label>
+                </div>
+
+                <div id="page-limit-container" class="hidden">
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    Límite de páginas
+                  </label>
+                  <input
+                    type="number"
+                    id="max-pages-input"
+                    min="1"
+                    max="100"
+                    value="10"
+                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500"
+                  />
+                </div>
+              </div>
+
+              <!-- Advanced Settings -->
+              <details class="border border-gray-200 rounded-lg">
+                <summary class="px-4 py-3 cursor-pointer font-medium text-gray-700 hover:bg-gray-50">
+                  Configuración avanzada
+                </summary>
+                <div class="px-4 py-3 space-y-4 border-t border-gray-200">
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      Delay entre páginas (ms)
+                    </label>
+                    <input
+                      type="number"
+                      id="page-delay"
+                      min="0"
+                      max="10000"
+                      value="2000"
+                      class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      Timeout por página (ms)
+                    </label>
+                    <input
+                      type="number"
+                      id="page-timeout"
+                      min="5000"
+                      max="60000"
+                      value="30000"
+                      class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500"
+                    />
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
         </div>
+
+        <!-- Step 5: Scraping Progress -->
+        <div class="wizard-step" data-step="5">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center space-x-3 mb-6">
+              <div class="w-12 h-12 bg-yellow-500 text-white rounded-full flex items-center justify-center">
+                <i data-lucide="loader" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <h2 class="text-2xl font-semibold text-gray-800">Paso 5: Scraping en progreso</h2>
+                <p class="text-sm text-gray-600">Extrayendo datos de las páginas...</p>
+              </div>
+            </div>
+
+            <div class="space-y-6">
+              <!-- Progress Bar -->
+              <div>
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-sm font-medium text-gray-700">Progreso</span>
+                  <span class="text-sm font-medium text-gray-700" id="progress-percentage">0%</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-4 overflow-hidden">
+                  <div id="progress-bar" class="bg-gradient-to-r from-blue-500 to-purple-500 h-4 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <!-- Stats -->
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-blue-50 rounded-lg p-4">
+                  <div class="flex items-center space-x-2 mb-2">
+                    <i data-lucide="file-text" class="w-4 h-4 text-blue-500"></i>
+                    <span class="text-sm text-gray-600">Páginas</span>
+                  </div>
+                  <p class="text-2xl font-bold text-blue-600">
+                    <span id="pages-processed">0</span> / <span id="pages-total">0</span>
+                  </p>
+                </div>
+                <div class="bg-green-50 rounded-lg p-4">
+                  <div class="flex items-center space-x-2 mb-2">
+                    <i data-lucide="database" class="w-4 h-4 text-green-500"></i>
+                    <span class="text-sm text-gray-600">Elementos</span>
+                  </div>
+                  <p class="text-2xl font-bold text-green-600" id="items-extracted">0</p>
+                </div>
+                <div class="bg-purple-50 rounded-lg p-4">
+                  <div class="flex items-center space-x-2 mb-2">
+                    <i data-lucide="clock" class="w-4 h-4 text-purple-500"></i>
+                    <span class="text-sm text-gray-600">Tiempo</span>
+                  </div>
+                  <p class="text-2xl font-bold text-purple-600" id="elapsed-time">0s</p>
+                </div>
+              </div>
+
+              <!-- Activity Log -->
+              <div>
+                <h3 class="text-sm font-medium text-gray-700 mb-2">Actividad</h3>
+                <div id="activity-log" class="bg-gray-50 rounded-lg p-4 max-h-64 overflow-y-auto space-y-2">
+                  <!-- Activity items will be added here -->
+                </div>
+              </div>
+
+              <!-- Cancel Button -->
+              <button
+                id="cancel-scraping"
+                class="w-full px-6 py-3 border-2 border-red-500 text-red-500 rounded-lg hover:bg-red-50 transition-colors flex items-center justify-center space-x-2"
+              >
+                <i data-lucide="x-circle" class="w-4 h-4"></i>
+                <span>Cancelar scraping</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 6: Results -->
+        <div class="wizard-step" data-step="6">
+          <div class="bg-white rounded-xl shadow-lg p-8">
+            <div class="flex items-center justify-between mb-6">
+              <div class="flex items-center space-x-3">
+                <div class="w-12 h-12 bg-green-500 text-white rounded-full flex items-center justify-center">
+                  <i data-lucide="check-circle" class="w-6 h-6"></i>
+                </div>
+                <div>
+                  <h2 class="text-2xl font-semibold text-gray-800">Paso 6: Resultados</h2>
+                  <p class="text-sm text-gray-600">Revisa y exporta los datos extraídos</p>
+                </div>
+              </div>
+              <div class="flex items-center space-x-3">
+                <select
+                  id="export-format"
+                  class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
+                >
+                  <option value="json">JSON</option>
+                  <option value="csv">CSV</option>
+                  <option value="xlsx">Excel</option>
+                </select>
+                <button
+                  id="export-btn"
+                  class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors flex items-center space-x-2"
+                >
+                  <i data-lucide="download" class="w-4 h-4"></i>
+                  <span>Exportar</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="results-stats" class="mb-4 p-4 bg-gray-50 rounded-lg">
+              <!-- Stats will be populated here -->
+            </div>
+
+            <div id="results-table" class="overflow-x-auto">
+              <!-- Results table will be populated here -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Buttons -->
+      <div class="flex items-center justify-between mt-8">
+        <button
+          id="prev-step"
+          class="px-6 py-3 border-2 border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled
+        >
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          <span>Atrás</span>
+        </button>
+        <button
+          id="next-step"
+          class="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <span>Siguiente</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
       </div>
     </div>
 

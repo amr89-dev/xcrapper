@@ -507,13 +507,22 @@ function findPaginationLinks($, baseUrl) {
     'a[href*="page"]',
     'a[href*="p="]',
     'a[href*="pagina"]',
+    'a[href*="pag="]',
     ".pagination a",
     ".pager a",
     ".page-numbers a",
     'a[href*="offset"]',
     'a[href*="start"]',
+    'a[href*="from="]',
     ".next",
     ".siguiente",
+    'a[rel="next"]',
+    'a[aria-label*="Next"]',
+    'a[aria-label*="Siguiente"]',
+    'a[class*="next"]',
+    'a[class*="pagination"]',
+    'li.page-item a',
+    'nav a[href*="page"]',
   ];
 
   const foundLinks = new Set();
@@ -522,7 +531,6 @@ function findPaginationLinks($, baseUrl) {
 
   // Exclude common non-pagination pages
   const excludePatterns = [
-    "/pages/",
     "/politica",
     "/condiciones",
     "/terminos",
@@ -532,11 +540,13 @@ function findPaginationLinks($, baseUrl) {
     "/devolucion",
     "/despacho",
     "/pago",
-    "/marcas",
     "/sobre",
     "/tratamiento",
     "/proteccion",
-    "/venta",
+    "/privacidad",
+    "/cookies",
+    "/ayuda",
+    "/faq",
   ];
 
   paginationSelectors.forEach((selector) => {
@@ -549,29 +559,42 @@ function findPaginationLinks($, baseUrl) {
             fullUrl = href;
           } else if (href.startsWith("/")) {
             fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${href}`;
+          } else if (href.startsWith("?")) {
+            fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${baseUrlObj.pathname}${href}`;
           } else {
-            fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${baseUrlObj.pathname}/${href}`;
+            // Relative path
+            const pathParts = baseUrlObj.pathname.split('/');
+            pathParts.pop(); // Remove last part
+            const newPath = pathParts.join('/') + '/' + href;
+            fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${newPath}`;
           }
 
           const linkUrl = new URL(fullUrl);
 
-          // Only add if it's from the same domain and same base path
+          // Only add if it's from the same domain
           if (linkUrl.host === baseUrlObj.host) {
             // Check if it's not an excluded page
             const isExcluded = excludePatterns.some((pattern) =>
               linkUrl.pathname.toLowerCase().includes(pattern.toLowerCase())
             );
 
-            // Only add if not excluded and has similar path structure
-            if (
-              !isExcluded &&
-              linkUrl.pathname.startsWith(basePath.split("?")[0])
-            ) {
-              foundLinks.add(fullUrl);
+            // More flexible path matching
+            const isSamePath = 
+              linkUrl.pathname.startsWith(basePath.split("?")[0].split('/').slice(0, -1).join('/')) ||
+              linkUrl.pathname === basePath.split("?")[0] ||
+              (linkUrl.search && linkUrl.search.includes('page'));
+
+            // Only add if not excluded and seems like pagination
+            if (!isExcluded && (isSamePath || linkUrl.search.includes('page') || linkUrl.search.includes('p='))) {
+              // Avoid adding the current page
+              if (fullUrl !== baseUrl) {
+                foundLinks.add(fullUrl);
+              }
             }
           }
         } catch (e) {
           // Skip invalid URLs
+          console.log(`Skipping invalid URL: ${href}`);
         }
       }
     });
