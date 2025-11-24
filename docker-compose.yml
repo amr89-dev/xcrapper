@@ -12,16 +12,4 @@ services:
     restart: unless-stopped
     shm_size: 1gb
 
-  xcrapper:
-    build: .
-    container_name: xcrapper-app
-    ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - HEADLESSX_URL=http://headlessx:3000
-      - HEADLESSX_TOKEN=xcrapper_secret_token_2024
-    depends_on:
-      - headlessx
-    restart: unless-stopped
+  

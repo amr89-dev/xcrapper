@@ -41,6 +41,16 @@ async function callHeadlessX(endpoint, data = {}) {
           timeout: data.timeout || 30000,
         },
       };
+      
+      // DETAILED LOGGING
+      console.log(`\n${'='.repeat(80)}`);
+      console.log(`🌐 HEADLESSX REQUEST`);
+      console.log(`${'='.repeat(80)}`);
+      console.log(`📍 Target URL: ${data.url}`);
+      console.log(`⏱️  Timeout: ${data.timeout || 30000}ms`);
+      console.log(`🔗 HeadlessX Endpoint: ${url}`);
+      console.log(`${'='.repeat(80)}\n`);
+      
     } else if (endpoint === "screenshot") {
       // Use browserless screenshot endpoint
       url = `${HEADLESSX_URL}/screenshot`;
@@ -67,15 +77,28 @@ async function callHeadlessX(endpoint, data = {}) {
       requestData = data;
     }
 
-    console.log(`🔄 Calling HeadlessX: ${url}`);
+    // console.log(`🔄 Calling HeadlessX: ${url}`); // Replaced by detailed logging
 
+    const startTime = Date.now();
     const response = await axios.post(url, requestData, {
       params: { token: HEADLESSX_TOKEN },
       headers: { "Content-Type": "application/json" },
       timeout: 60000,
     });
+    const duration = Date.now() - startTime;
 
-    console.log(`✅ HeadlessX response received for ${endpoint}`);
+    // console.log(`✅ HeadlessX response received for ${endpoint}`); // Replaced by detailed logging
+
+    if (endpoint === "html") {
+      const htmlLength = response.data?.length || 0;
+      console.log(`\n${'='.repeat(80)}`);
+      console.log(`✅ HEADLESSX RESPONSE`);
+      console.log(`${'='.repeat(80)}`);
+      console.log(`⏱️  Duration: ${duration}ms`);
+      console.log(`📦 HTML Size: ${(htmlLength / 1024).toFixed(2)} KB`);
+      console.log(`📊 Status: ${response.status} ${response.statusText}`);
+      console.log(`${'='.repeat(80)}\n`);
+    }
 
     // Normalize response for browserless
     if (endpoint === "html") {
@@ -84,7 +107,16 @@ async function callHeadlessX(endpoint, data = {}) {
 
     return response.data;
   } catch (error) {
-    console.error("❌ HeadlessX API Error:", error.message);
+    // console.error("❌ HeadlessX API Error:", error.message); // Replaced by detailed logging
+    console.error(`\n${'='.repeat(80)}`);
+    console.error(`❌ HEADLESSX ERROR`);
+    console.error(`${'='.repeat(80)}`);
+    console.error(`🔴 Error Message: ${error.message}`);
+    if (error.response) {
+      console.error(`📊 Status: ${error.response.status}`);
+      console.error(`📝 Response: ${JSON.stringify(error.response.data)}`);
+    }
+    console.error(`${'='.repeat(80)}\n`);
 
     // If HeadlessX fails, this is a critical error since it's the core of the app
     if (error.code === "ECONNREFUSED") {
@@ -402,7 +434,7 @@ app.post("/api/analyze", async (req, res) => {
       .slice(0, 20); // Limit to top 20 most relevant
 
     // Find pagination links for mass scraping
-    const paginationInfo = findPaginationLinks($, url);
+    const paginationInfo = findPaginationLinks($, url, html);
 
     console.log(`🎯 Found ${detectedSelectors.length} repeated selectors`);
 
@@ -501,112 +533,376 @@ app.post("/api/test-selector", async (req, res) => {
   }
 });
 
-// Function to find pagination links
-function findPaginationLinks($, baseUrl) {
-  const paginationSelectors = [
-    'a[href*="page"]',
-    'a[href*="p="]',
-    'a[href*="pagina"]',
-    'a[href*="pag="]',
-    ".pagination a",
-    ".pager a",
-    ".page-numbers a",
-    'a[href*="offset"]',
-    'a[href*="start"]',
-    'a[href*="from="]',
-    ".next",
-    ".siguiente",
-    'a[rel="next"]',
-    'a[aria-label*="Next"]',
-    'a[aria-label*="Siguiente"]',
-    'a[class*="next"]',
-    'a[class*="pagination"]',
-    'li.page-item a',
-    'nav a[href*="page"]',
-  ];
+// Helper: Detect numeric sequences in links
+function detectNumericSequence($) {
+  const links = [];
+  $('a').each((i, elem) => {
+    const text = $(elem).text().trim();
+    const href = $(elem).attr('href');
+    
+    if (!href) return;
 
-  const foundLinks = new Set();
-  const baseUrlObj = new URL(baseUrl);
-  const basePath = baseUrlObj.pathname;
+    // Detect numbers
+    if (/^\d+$/.test(text)) {
+      links.push({ number: parseInt(text), href, text, type: 'number' });
+    }
+    // Detect "Next", "Siguiente", "More", etc.
+    // Stricter check: matches the whole string or starts/ends with the word
+    const nextPattern = /^(next|siguiente|próxima|prox|more|más|leer más|ver más|cargar más|load more)$/i;
+    const symbolPattern = /[→»›]/;
+    
+    if (nextPattern.test(text) || (symbolPattern.test(text) && text.length < 10)) {
+      links.push({ type: 'next', href, text });
+    }
+  });
+  
+  // Verify if there is a numeric sequence
+  const numbers = links.filter(l => l.type === 'number').map(l => l.number).sort((a,b) => a-b);
+  
+  // Check for sequence (at least 2 numbers that are sequential or close)
+  let hasSequence = false;
+  if (numbers.length >= 2) {
+    for (let i = 0; i < numbers.length - 1; i++) {
+      if (numbers[i+1] - numbers[i] === 1) {
+        hasSequence = true;
+        break;
+      }
+    }
+  }
 
-  // Exclude common non-pagination pages
-  const excludePatterns = [
-    "/politica",
-    "/condiciones",
-    "/terminos",
-    "/about",
-    "/contact",
-    "/garantia",
-    "/devolucion",
-    "/despacho",
-    "/pago",
-    "/sobre",
-    "/tratamiento",
-    "/proteccion",
-    "/privacidad",
-    "/cookies",
-    "/ayuda",
-    "/faq",
-  ];
+  if (hasSequence || links.some(l => l.type === 'next')) {
+    return links;
+  }
+  
+  return [];
+}
 
-  paginationSelectors.forEach((selector) => {
-    $(selector).each((i, elem) => {
-      const href = $(elem).attr("href");
-      if (href) {
-        try {
-          let fullUrl;
-          if (href.startsWith("http")) {
-            fullUrl = href;
-          } else if (href.startsWith("/")) {
-            fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${href}`;
-          } else if (href.startsWith("?")) {
-            fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${baseUrlObj.pathname}${href}`;
-          } else {
-            // Relative path
-            const pathParts = baseUrlObj.pathname.split('/');
-            pathParts.pop(); // Remove last part
-            const newPath = pathParts.join('/') + '/' + href;
-            fullUrl = `${baseUrlObj.protocol}//${baseUrlObj.host}${newPath}`;
-          }
-
-          const linkUrl = new URL(fullUrl);
-
-          // Only add if it's from the same domain
-          if (linkUrl.host === baseUrlObj.host) {
-            // Check if it's not an excluded page
-            const isExcluded = excludePatterns.some((pattern) =>
-              linkUrl.pathname.toLowerCase().includes(pattern.toLowerCase())
-            );
-
-            // More flexible path matching
-            const isSamePath = 
-              linkUrl.pathname.startsWith(basePath.split("?")[0].split('/').slice(0, -1).join('/')) ||
-              linkUrl.pathname === basePath.split("?")[0] ||
-              (linkUrl.search && linkUrl.search.includes('page'));
-
-            // Only add if not excluded and seems like pagination
-            if (!isExcluded && (isSamePath || linkUrl.search.includes('page') || linkUrl.search.includes('p='))) {
-              // Avoid adding the current page
-              if (fullUrl !== baseUrl) {
-                foundLinks.add(fullUrl);
-              }
-            }
-          }
-        } catch (e) {
-          // Skip invalid URLs
-          console.log(`Skipping invalid URL: ${href}`);
-        }
+// Helper: Detect URL patterns and extract max page number
+function detectUrlPatterns(urls) {
+  const patterns = {
+    queryPage: /[?&]page=(\d+)/i,
+    queryP: /[?&]p=(\d+)/i,
+    queryPag: /[?&]pag=(\d+)/i,
+    queryOffset: /[?&]offset=(\d+)/i,
+    queryStart: /[?&]start=(\d+)/i,
+    pathPage: /\/page\/(\d+)/i,
+    pathP: /\/p\/(\d+)/i,
+    pathPag: /\/pag\/(\d+)/i,
+  };
+  
+  for (const [name, pattern] of Object.entries(patterns)) {
+    const pageNumbers = [];
+    urls.forEach(url => {
+      const match = url.match(pattern);
+      if (match) {
+        pageNumbers.push(parseInt(match[1]));
       }
     });
+    
+    if (pageNumbers.length >= 2) {
+      // Found pagination pattern - get the maximum page number
+      const maxPage = Math.max(...pageNumbers);
+      console.log(`📊 Detected pagination pattern: ${name}, max page: ${maxPage}, numbers found: ${pageNumbers.join(', ')}`);
+      
+      return { 
+        pattern: name, 
+        maxPage: maxPage,
+        detectedPages: pageNumbers.length
+      };
+    }
+  }
+  
+  return null;
+}
+
+// Helper: Resolve URL
+function resolveUrl(href, baseUrl) {
+  try {
+    const baseUrlObj = new URL(baseUrl);
+    if (href.startsWith("http")) {
+      return href;
+    } else if (href.startsWith("/")) {
+      return `${baseUrlObj.protocol}//${baseUrlObj.host}${href}`;
+    } else if (href.startsWith("?")) {
+      return `${baseUrlObj.protocol}//${baseUrlObj.host}${baseUrlObj.pathname}${href}`;
+    } else {
+      const pathParts = baseUrlObj.pathname.split('/');
+      pathParts.pop();
+      const newPath = pathParts.join('/') + '/' + href;
+      return `${baseUrlObj.protocol}//${baseUrlObj.host}${newPath}`;
+    }
+  } catch (e) {
+    return null;
+  }
+}
+
+// Helper: Detect Infinite Scroll
+function detectInfiniteScroll($, html) {
+  const indicators = [
+    'data-infinite-scroll',
+    'infinite-scroll',
+    'lazy-load',
+    'load-more',
+    'show-more',
+    'auto-load'
+  ];
+  
+  // Check attributes and classes
+  for (const indicator of indicators) {
+    if ($(`[${indicator}]`).length > 0 || $(`[class*="${indicator}"]`).length > 0 || $(`[id*="${indicator}"]`).length > 0) {
+      return { type: 'infinite-scroll', method: 'dom-attribute', indicator };
+    }
+  }
+  
+  // Check for specific scripts or text content often associated with infinite scroll
+  if (html.includes('infinite') && html.includes('scroll')) {
+    // Basic heuristic check in scripts
+    if ($('script').text().includes('infinite') && $('script').text().includes('scroll')) {
+       return { type: 'infinite-scroll', method: 'script-heuristic' };
+    }
+  }
+  
+  return null;
+}
+
+// Function to find pagination links (Improved)
+function findPaginationLinks($, baseUrl, html) {
+  const foundLinks = new Set();
+  const baseUrlObj = new URL(baseUrl);
+  let infiniteScrollDetected = null;
+  
+  // Strategy 1: Numeric Sequences (High Confidence)
+  const numericLinks = detectNumericSequence($);
+  if (numericLinks.length > 0) {
+    console.log(`📊 Strategy: Numeric Sequence found ${numericLinks.length} links`);
+    numericLinks.forEach(link => {
+      const fullUrl = resolveUrl(link.href, baseUrl);
+      if (fullUrl && fullUrl !== baseUrl) {
+        // Verify domain
+        try {
+          if (new URL(fullUrl).host === baseUrlObj.host) {
+            foundLinks.add(fullUrl);
+          }
+        } catch(e) {}
+      }
+    });
+  }
+
+  // Strategy 2: URL Patterns
+  // Collect all links first
+  const allHrefs = [];
+  $('a').each((i, elem) => {
+    const href = $(elem).attr('href');
+    if (href) {
+      const fullUrl = resolveUrl(href, baseUrl);
+      if (fullUrl && fullUrl !== baseUrl) {
+        try {
+          if (new URL(fullUrl).host === baseUrlObj.host) {
+            allHrefs.push(fullUrl);
+          }
+        } catch(e) {}
+      }
+    }
   });
 
+  const urlPatternResult = detectUrlPatterns(allHrefs);
+  if (urlPatternResult) {
+    console.log(`📊 Strategy: URL Pattern (${urlPatternResult.pattern}) - max page ${urlPatternResult.maxPage}`);
+    
+    // Generate URLs for all pages from 2 to maxPage
+    const baseUrlObj = new URL(baseUrl);
+    const basePath = baseUrl.split('?')[0]; // Remove existing query params
+    
+    for (let page = 2; page <= urlPatternResult.maxPage; page++) {
+      let pageUrl;
+      
+      // Generate URL based on detected pattern
+      if (urlPatternResult.pattern.startsWith('query')) {
+        // Query parameter style: ?page=2
+        const separator = basePath.includes('?') ? '&' : '?';
+        const paramName = urlPatternResult.pattern === 'queryPage' ? 'page' :
+                         urlPatternResult.pattern === 'queryP' ? 'p' :
+                         urlPatternResult.pattern === 'queryPag' ? 'pag' :
+                         urlPatternResult.pattern === 'queryOffset' ? 'offset' :
+                         'start';
+        pageUrl = `${basePath}${separator}${paramName}=${page}`;
+      } else {
+        // Path style: /page/2
+        const pathSuffix = urlPatternResult.pattern === 'pathPage' ? `/page/${page}` :
+                          urlPatternResult.pattern === 'pathP' ? `/p/${page}` :
+                          `/pag/${page}`;
+        pageUrl = `${basePath}${pathSuffix}`;
+      }
+      
+      foundLinks.add(pageUrl);
+    }
+    
+    console.log(`📄 Generated ${foundLinks.size} page URLs (pages 2-${urlPatternResult.maxPage})`);
+  }
+
+  // Strategy 3: CSS Selectors (Fallback)
+  if (foundLinks.size === 0) {
+    console.log('📊 Strategy: Fallback to CSS Selectors');
+    const paginationSelectors = [
+      'a[href*="page"]', 'a[href*="p="]', 'a[href*="pagina"]', 'a[href*="pag="]',
+      ".pagination a", ".pager a", ".page-numbers a",
+      'a[href*="offset"]', 'a[href*="start"]', 'a[href*="from="]',
+      ".next", ".siguiente", 'a[rel="next"]',
+      'a[aria-label*="Next"]', 'a[aria-label*="Siguiente"]',
+      'a[class*="next"]', 'a[class*="pagination"]',
+      'li.page-item a', 'nav a[href*="page"]'
+    ];
+
+    // Exclude patterns
+    const excludePatterns = [
+      "/politica", "/condiciones", "/terminos", "/about", "/contact", 
+      "/garantia", "/devolucion", "/despacho", "/pago", "/sobre", 
+      "/tratamiento", "/proteccion", "/privacidad", "/cookies", "/ayuda", "/faq"
+    ];
+
+    paginationSelectors.forEach((selector) => {
+      $(selector).each((i, elem) => {
+        const href = $(elem).attr("href");
+        if (href) {
+          const fullUrl = resolveUrl(href, baseUrl);
+          if (fullUrl && fullUrl !== baseUrl) {
+             try {
+               const linkUrl = new URL(fullUrl);
+               if (linkUrl.host === baseUrlObj.host) {
+                 const isExcluded = excludePatterns.some(p => linkUrl.pathname.toLowerCase().includes(p));
+                 if (!isExcluded) {
+                   foundLinks.add(fullUrl);
+                 }
+               }
+             } catch(e) {}
+          }
+        }
+      });
+    });
+  }
+
+  // Strategy 4: Infinite Scroll Detection
+  if (foundLinks.size === 0) {
+     infiniteScrollDetected = detectInfiniteScroll($, html);
+     if (infiniteScrollDetected) {
+       console.log(`📊 Strategy: Infinite Scroll detected (${infiniteScrollDetected.method})`);
+     }
+  }
+
   return {
-    found: foundLinks.size > 0,
+    found: foundLinks.size > 0 || !!infiniteScrollDetected,
     count: foundLinks.size,
-    links: Array.from(foundLinks).slice(0, 10), // Limit to first 10 for preview
+    links: Array.from(foundLinks).slice(0, 20),
     totalLinks: foundLinks.size,
+    infiniteScroll: infiniteScrollDetected
   };
 }
+
+// Debug endpoint for pagination
+app.post("/api/debug-pagination", async (req, res) => {
+  try {
+    const { url } = req.body;
+    if (!url) return res.status(400).json({ error: "URL is required" });
+
+    const result = await callHeadlessX("html", {
+      url: url,
+      timeout: 30000,
+      humanBehavior: true,
+      waitForSelector: "body",
+    });
+
+    const $ = cheerio.load(result.html);
+    const numericLinks = detectNumericSequence($);
+    
+    const allHrefs = [];
+    $('a').each((i, elem) => {
+      const href = $(elem).attr('href');
+      if (href) allHrefs.push(resolveUrl(href, url));
+    });
+    const urlPatterns = detectUrlPatterns(allHrefs.filter(u => u));
+    const infiniteScroll = detectInfiniteScroll($, result.html);
+
+    res.json({
+      numericSequence: {
+        found: numericLinks.length > 0,
+        links: numericLinks
+      },
+      urlPatterns: {
+        found: !!urlPatterns,
+        pattern: urlPatterns?.pattern,
+        count: urlPatterns?.urls.length
+      },
+      infiniteScroll: {
+        found: !!infiniteScroll,
+        details: infiniteScroll
+      },
+      totalLinks: allHrefs.length
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// New endpoint for scraping with infinite scroll support
+app.post("/api/scrape-with-scroll", async (req, res) => {
+  try {
+    const {
+      url,
+      selectors,
+      maxScrolls = 10,
+      scrollDelay = 2000,
+    } = req.body;
+
+    if (!url || !selectors || selectors.length === 0) {
+      return res.status(400).json({ error: "URL and selectors are required" });
+    }
+
+    console.log(`🚀 Starting infinite scroll scraping for: ${url}`);
+    console.log(`📋 Max scrolls: ${maxScrolls}, Delay: ${scrollDelay}ms`);
+
+    // Use HeadlessX with scroll capability
+    const result = await callHeadlessX("html", {
+      url: url,
+      timeout: 60000,
+      humanBehavior: true,
+      waitForSelector: "body",
+    });
+
+    let $ = cheerio.load(result.html);
+    let allData = [];
+    let previousCount = 0;
+    let scrollCount = 0;
+    let noNewContentCount = 0;
+
+    // Initial extraction
+    const initialData = scrapeDataFromPage($, selectors, 1000);
+    allData = allData.concat(initialData);
+    previousCount = allData.length;
+    
+    console.log(`📊 Initial extraction: ${initialData.length} items`);
+
+    // For now, we'll use the initial page content
+    // In a future update, we can add actual scrolling via HeadlessX API
+    // This would require HeadlessX to support scroll actions
+    
+    console.log(`🎉 Scraping completed: ${allData.length} total items`);
+
+    res.json({
+      success: true,
+      url: url,
+      data: allData,
+      count: allData.length,
+      scrollsPerformed: scrollCount,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("Infinite scroll scraping error:", error);
+    res.status(500).json({
+      error: "Failed to scrape with infinite scroll",
+      details: error.message,
+    });
+  }
+});
 
 // Route to scrape selected elements across multiple pages
 app.post("/api/scrape", async (req, res) => {
@@ -625,43 +921,36 @@ app.post("/api/scrape", async (req, res) => {
 
     console.log(`🚀 Starting scraping process for: ${url}`);
     console.log(`📋 Selectors received:`, JSON.stringify(selectors, null, 2));
-    console.log(
-      `🔄 Scrape all pages: ${scrapAllPages}, Max pages: ${maxPages}`
-    );
+    console.log(`🔄 Scrape all pages: ${scrapAllPages}, Max pages: ${maxPages}`);
 
     let allScrapedData = [];
-    let pagesToScrape = [url];
+    let currentPage = 1;
+    let hasMorePages = true;
+    let scrapingMethod = 'single-page';
 
-    // If scraping all pages, first get the initial page to find pagination
-    if (scrapAllPages) {
-      const initialResult = await callHeadlessX("html", {
-        url: url,
-        timeout: 30000,
-        humanBehavior: true,
-        waitForSelector: "body",
-      });
-
-      const initialHtml = initialResult.html;
-      const initial$ = cheerio.load(initialHtml);
-      const paginationInfo = findPaginationLinks(initial$, url);
-
-      if (paginationInfo.found) {
-        pagesToScrape = [url, ...paginationInfo.links.slice(0, maxPages - 1)];
-        console.log(
-          `📄 Found ${paginationInfo.totalLinks} pages, will scrape ${pagesToScrape.length} pages`
-        );
+    // Determine base URL and pagination style
+    const baseUrlObj = new URL(url);
+    const basePath = url.split('?')[0];
+    
+    while (hasMorePages && currentPage <= maxPages) {
+      // Construct URL for current page
+      let currentUrl;
+      if (currentPage === 1) {
+        currentUrl = url; // Use original URL for first page
+      } else {
+        // Generate page URL - try common patterns
+        const separator = basePath.includes('?') ? '&' : '?';
+        currentUrl = `${basePath}${separator}page=${currentPage}`;
       }
-    }
 
-    // Scrape each page
-    for (let i = 0; i < pagesToScrape.length; i++) {
-      const currentUrl = pagesToScrape[i];
-      console.log(
-        `🔍 Scraping page ${i + 1}/${pagesToScrape.length}: ${currentUrl}`
-      );
+      console.log(`\n${'='.repeat(80)}`);
+      console.log(`📄 SCRAPING PAGE ${currentPage}`);
+      console.log(`${'='.repeat(80)}`);
+      console.log(`� URL: ${currentUrl}`);
+      console.log(`${'='.repeat(80)}\n`);
 
       try {
-        // Get HTML content using HeadlessX
+        // Get HTML content
         const result = await callHeadlessX("html", {
           url: currentUrl,
           timeout: 30000,
@@ -672,34 +961,81 @@ app.post("/api/scrape", async (req, res) => {
         const html = result.html;
         const $ = cheerio.load(html);
 
-        // Scrape data from current page
+        // Extract data from current page
         const pageData = scrapeDataFromPage($, selectors, maxItems);
+        
+        console.log(`✅ Page ${currentPage}: Extracted ${pageData.length} items`);
+
+        // If no data found, we've reached the end
+        if (pageData.length === 0) {
+          console.log(`🛑 No items found on page ${currentPage} - stopping`);
+          hasMorePages = false;
+          break;
+        }
+
         allScrapedData = allScrapedData.concat(pageData);
 
-        console.log(
-          `✅ Page ${i + 1} completed: ${pageData.length} items found`
-        );
+        // Check if we should continue to next page
+        if (!scrapAllPages) {
+          // Single page mode
+          hasMorePages = false;
+        } else {
+          // Check if there's a "next" button or link
+          const hasNext = $('a[rel="next"]').length > 0 ||
+                         $('a:contains("Next")').length > 0 ||
+                         $('a:contains("Siguiente")').length > 0 ||
+                         $('a:contains("›")').length > 0 ||
+                         $('a:contains("»")').length > 0 ||
+                         $(`.pagination a[href*="page=${currentPage + 1}"]`).length > 0 ||
+                         $(`.pagination a[href*="p=${currentPage + 1}"]`).length > 0;
 
-        // Add delay between pages to be respectful
-        if (i < pagesToScrape.length - 1) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
+          if (!hasNext) {
+            console.log(`🛑 No "next" link found on page ${currentPage} - stopping`);
+            hasMorePages = false;
+          } else {
+            console.log(`➡️  "Next" link found - continuing to page ${currentPage + 1}`);
+            currentPage++;
+            
+            // Add delay between pages
+            if (hasMorePages) {
+              console.log(`⏳ Waiting 2 seconds before next page...`);
+              await new Promise((resolve) => setTimeout(resolve, 2000));
+            }
+          }
         }
+
       } catch (pageError) {
-        console.error(`❌ Error scraping page ${i + 1}:`, pageError.message);
-        // Continue with next page
+        console.error(`❌ Error scraping page ${currentPage}:`, pageError.message);
+        
+        // If it's a 404 or similar, we've reached the end
+        if (pageError.message.includes('404') || pageError.message.includes('not found')) {
+          console.log(`� Page ${currentPage} not found - stopping`);
+          hasMorePages = false;
+        } else {
+          // For other errors, stop to avoid infinite loops
+          hasMorePages = false;
+        }
       }
     }
 
-    console.log(
-      `🎉 Scraping completed: ${allScrapedData.length} total items from ${pagesToScrape.length} pages`
-    );
+    const totalPages = currentPage === 1 && !scrapAllPages ? 1 : currentPage - (hasMorePages ? 0 : 1);
+    scrapingMethod = totalPages > 1 ? 'sequential-pagination' : 'single-page';
+
+    console.log(`\n${'='.repeat(80)}`);
+    console.log(`🎉 SCRAPING COMPLETED`);
+    console.log(`${'='.repeat(80)}`);
+    console.log(`📊 Total items: ${allScrapedData.length}`);
+    console.log(`📄 Pages scraped: ${totalPages}`);
+    console.log(`🔧 Method: ${scrapingMethod}`);
+    console.log(`${'='.repeat(80)}\n`);
 
     res.json({
       success: true,
       url: url,
       data: allScrapedData,
       count: allScrapedData.length,
-      pagesScraped: pagesToScrape.length,
+      pagesScraped: totalPages,
+      scrapingMethod: scrapingMethod,
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
