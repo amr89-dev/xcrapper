@@ -1,0 +1,27 @@
+services:
+  headlessx:
+    image: browserless/chrome:latest
+    container_name: xcrapper-headlessx
+    ports:
+      - "3001:3000"
+    environment:
+      - TOKEN=xcrapper_secret_token_2024
+      - MAX_CONCURRENT_SESSIONS=10
+      - CONNECTION_TIMEOUT=60000
+      - ENABLE_CORS=true
+    restart: unless-stopped
+    shm_size: 1gb
+
+  xcrapper:
+    build: .
+    container_name: xcrapper-app
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HEADLESSX_URL=http://headlessx:3000
+      - HEADLESSX_TOKEN=xcrapper_secret_token_2024
+    depends_on:
+      - headlessx
+    restart: unless-stopped
